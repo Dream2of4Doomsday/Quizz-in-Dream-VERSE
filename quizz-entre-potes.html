@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QUIZZ Entre potes</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #1e1e2f, #3f3f6e);
+      color: #f4f4f9;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .container {
+      width: 100%;
+      max-width: 760px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 20px;
+      padding: 30px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+    }
+    h1 { margin-top: 0; font-size: 2rem; text-align: center; }
+    p { line-height: 1.6; }
+    .question { margin: 20px 0; padding: 18px; background: rgba(255, 255, 255, 0.06); border-radius: 14px; }
+    .question h2, .question h3, .question h4 { margin: 0 0 12px; font-size: 1.15rem; }
+    label { display: block; margin-bottom: 10px; cursor: pointer; }
+    input[type="radio"], input[type="checkbox"] { margin-right: 10px; }
+    input[type="text"] {
+      width: 100%; padding: 12px 14px; border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.08);
+      color: #f4f4f9; margin-bottom: 14px; box-sizing: border-box;
+    }
+    input[type="text"]:read-only { opacity: 0.7; }
+    .small-note { font-size: 0.95rem; color: #cfd6ff; margin-bottom: 12px; }
+    .status-note { font-size: 0.85rem; color: #ffcf7a; margin: 6px 0 0; }
+    .table-wrapper { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+    th { color: #f8b500; }
+    button {
+      display: inline-flex; align-items: center; justify-content: center; width: 100%;
+      padding: 14px; border: none; border-radius: 12px; background: #6f92ff; color: #111;
+      font-size: 1rem; font-weight: bold; cursor: pointer;
+      transition: transform 0.2s ease, background 0.2s ease; margin-top: 10px;
+    }
+    button:hover { transform: translateY(-2px); background: #5472ff; }
+    .result { margin-top: 24px; padding: 20px; border-radius: 16px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.12); }
+    .result h2 { margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Quiz entre potes</h1>
+    <p id="introText">Entre ton pseudo et crée un lien à partager.</p>
+
+    <div id="sessionPanel" style="display: block;">
+      <div class="question">
+        <h2>Créer une session</h2>
+        <p class="small-note">Entre ton pseudo de créateur :</p>
+        <input type="text" id="hostPseudo" placeholder="Ton pseudo" />
+        <button id="createSessionBtn">Créer une session</button>
+      </div>
+
+      <div id="shareLinkContainer" class="result" style="display:none;">
+        <h2>Lien de session</h2>
+        <p>Envoie ce lien à tes potes :</p>
+        <input type="text" id="shareLinkInput" readonly />
+        <button id="copyLinkBtn">Copier le lien</button>
+        <p>Code : <strong id="sessionCodeText"></strong></p>
+      </div>
+
+      <div id="ownerAnswersPanel" class="result" style="display:none;">
+        <h2>Créer tes questions</h2>
+        <p class="small-note">Écris la question, ajoute 4 propositions puis coche la bonne réponse.</p>
+        <div id="ownerQuestionsContainer"></div>
+        <button id="saveOwnerAnswersBtn" style="display:none;">Enregistrer les questions et créer le lien</button>
+      </div>
+    </div>
+
+    <div id="joinPanel" style="display:none;">
+      <div class="question">
+        <h2>Rejoindre la session</h2>
+        <p class="small-note">Entre ton pseudo pour rejoindre :</p>
+        <input type="text" id="joinSectionCode" placeholder="Code de la section" />
+        <input type="text" id="joinPseudo" placeholder="Ton pseudo" />
+        <button id="joinSessionBtn">Rejoindre</button>
+      </div>
+    </div>
+
+    <div id="scoreboard"></div>
+
+    <div id="quizPanel" style="display:none;">
+      <h2>Quiz - Réponds aux questions</h2>
+      <div id="quizQuestionsContainer"></div>
+      <button id="submitBtn">Envoyer les réponses</button>
+    </div>
+
+    <div class="result" id="result" style="display:none;"></div>
+  </div>
+
+  <script>
+    var SESSIONS_KEY = 'animeQuizSessions';
+    var QUESTION_COUNT = 8;
+    var LETTERS = ['a', 'b', 'c', 'd'];
+
+    // 🔧 IMPORTANT : remplace cette URL par celle de ton serveur une fois déployé
+    // (ex: 'https://ton-quiz-serveur.onrender.com/api'). 'localhost' ne marchera
+    // que sur TON propre ordinateur, jamais chez tes potes.
+    var SERVER_BASE = 'http://localhost:3001/api';
+    var POLL_INTERVAL_MS = 4000;
+
+    // Elements
+    var createSessionBtn = document.getElementById('createSessionBtn');
+    var copyLinkBtn = document.getElementById('copyLinkBtn');
+    var joinSessionBtn = document.getElementById('joinSessionBtn');
+    var submitBtn = document.getElementById('submitBtn');
+    var hostPseudoInput = document.getElementById('hostPseudo');
+    var joinPseudoInput = document.getElementById('joinPseudo');
+    var joinSectionCodeInput = document.getElementById('joinSectionCode');
+    var shareLinkContainer = document.getElementById('shareLinkContainer');
+    var shareLinkInput = document.getElementById('shareLinkInput');
+    var sessionCodeText = document.getElementById('sessionCodeText');
+    var resultBox = document.getElementById('result');
+    var scoreboard = document.getElementById('scoreboard');
+    var sessionPanel = document.getElementById('sessionPanel');
+    var joinPanel = document.getElementById('joinPanel');
+    var quizPanel = document.getElementById('quizPanel');
+    var introText = document.getElementById('introText');
+    var ownerAnswersPanel = document.getElementById('ownerAnswersPanel');
+    var saveOwnerAnswersBtn = document.getElementById('saveOwnerAnswersBtn');
+
+    // ---- Local cache (used as offline fallback only) ----
+    function getSessions() {
+      try { return JSON.parse(localStorage.getItem(SESSIONS_KEY)) || {}; }
+      catch (e) { return {}; }
+    }
+    function saveSessions() { localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions)); }
+    function generateSessionId() { return Math.random().toString(36).slice(2, 8).toUpperCase(); }
+
+    var currentSessionId = null;
+    var currentPseudo = null;
+    var sessions = getSessions();
+    var pollTimer = null;
+
+    // ---- Server calls (properly awaited, unlike before) ----
+    async function postJson(url, body) {
+      var res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('Erreur serveur: ' + res.status);
+      return res.json();
+    }
+    async function getJson(url) {
+      var res = await fetch(url);
+      if (!res.ok) throw new Error('Erreur serveur: ' + res.status);
+      return res.json();
+    }
+
+    function startPolling(sessionId) {
+      stopPolling();
+      pollTimer = setInterval(async function () {
+        try {
+          var session = await getJson(SERVER_BASE + '/session/' + sessionId);
+          sessions[sessionId] = session;
+          saveSessions();
+          updateScoreboard(session);
+        } catch (e) {
+          // Server temporarily unreachable this tick; keep showing last known data.
+        }
+      }, POLL_INTERVAL_MS);
+    }
+    function stopPolling() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    // ---- Compression fallback (only used if the server can't be reached at all) ----
+    function base64UrlEncode(bytes) {
+      var binary = '';
+      for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function base64UrlDecode(str) {
+      var b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+      var pad = b64.length % 4;
+      var padded = b64 + (pad ? '='.repeat(4 - pad) : '');
+      var binary = atob(padded);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+    async function compressToParam(str) {
+      var cs = new CompressionStream('gzip');
+      var writer = cs.writable.getWriter();
+      writer.write(new TextEncoder().encode(str));
+      writer.close();
+      var buf = await new Response(cs.readable).arrayBuffer();
+      return base64UrlEncode(new Uint8Array(buf));
+    }
+    async function decompressFromParam(param) {
+      var bytes = base64UrlDecode(param);
+      var ds = new DecompressionStream('gzip');
+      var writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      var buf = await new Response(ds.readable).arrayBuffer();
+      return new TextDecoder().decode(buf);
+    }
+    function questionsToCompact(pseudo, questions) {
+      return {
+        o: pseudo,
+        q: questions.map(function (q) {
+          return { t: q.text, c: q.choices.map(function (c) { return c.text; }), r: LETTERS.indexOf(q.correct) };
+        })
+      };
+    }
+    function compactToQuestions(compact) {
+      return compact.q.map(function (q, i) {
+        return {
+          id: 'q' + (i + 1),
+          text: q.t,
+          choices: q.c.map(function (text, idx) { return { id: LETTERS[idx], text: text }; }),
+          correct: LETTERS[q.r]
+        };
+      });
+    }
+
+    // ---- Owner question editor ----
+    function renderOwnerQuestionEditors(count) {
+      count = count || QUESTION_COUNT;
+      var container = document.getElementById('ownerQuestionsContainer');
+      container.innerHTML = '';
+      for (var i = 0; i < count; i++) {
+        var div = document.createElement('div');
+        div.className = 'question';
+        div.innerHTML =
+          '<h4>Question ' + (i + 1) + '</h4>' +
+          '<input type="text" class="owner-question-text" placeholder="Écris la question ici" />' +
+          '<label><input type="radio" name="correct_' + i + '" value="a" /> <input type="text" class="owner-choice-text owner-choice-a" placeholder="Réponse A" /></label>' +
+          '<label><input type="radio" name="correct_' + i + '" value="b" /> <input type="text" class="owner-choice-text owner-choice-b" placeholder="Réponse B" /></label>' +
+          '<label><input type="radio" name="correct_' + i + '" value="c" /> <input type="text" class="owner-choice-text owner-choice-c" placeholder="Réponse C" /></label>' +
+          '<label><input type="radio" name="correct_' + i + '" value="d" /> <input type="text" class="owner-choice-text owner-choice-d" placeholder="Réponse D" /></label>';
+        container.appendChild(div);
+      }
+      saveOwnerAnswersBtn.style.display = 'block';
+    }
+
+    function getOwnerQuestionsFromInputs() {
+      var container = document.getElementById('ownerQuestionsContainer');
+      return Array.from(container.children).map(function (div, idx) {
+        var text = div.querySelector('.owner-question-text').value.trim();
+        var choices = LETTERS.map(function (letter) {
+          return { id: letter, text: div.querySelector('.owner-choice-' + letter).value.trim() };
+        });
+        var selected = div.querySelector('input[name="correct_' + idx + '"]:checked');
+        return { id: 'q' + (idx + 1), text: text, choices: choices, correct: selected ? selected.value : null };
+      });
+    }
+
+    function renderParticipantQuestions(questions) {
+      var container = document.getElementById('quizQuestionsContainer');
+      container.innerHTML = '';
+      questions.forEach(function (q, idx) {
+        var div = document.createElement('div');
+        div.className = 'question';
+        div.innerHTML = '<h4>' + (idx + 1) + '. ' + q.text + '</h4>';
+        q.choices.forEach(function (choice) {
+          var label = document.createElement('label');
+          label.innerHTML = '<input type="radio" name="' + q.id + '" value="' + choice.id + '" /> ' + choice.text;
+          div.appendChild(label);
+        });
+        container.appendChild(div);
+      });
+    }
+
+    // ---- Scoreboard ----
+    function updateScoreboard(session) {
+      scoreboard.style.display = 'block';
+      if (!session || !session.participants || session.participants.length === 0) {
+        scoreboard.innerHTML = '<h2>Tableau des participants</h2><p>En attente de participants...</p>';
+        return;
+      }
+      var total = session.questions ? session.questions.length : QUESTION_COUNT;
+      var sorted = session.participants.slice().sort(function (a, b) {
+        return b.points - a.points || a.pseudo.localeCompare(b.pseudo);
+      });
+      var rows = sorted.map(function (p, idx) {
+        return '<tr><td>' + (idx + 1) + '</td><td>' + p.pseudo + '</td><td>' + p.points + ' / ' + total + '</td></tr>';
+      }).join('');
+      scoreboard.innerHTML =
+        '<h2>Tableau des participants</h2>' +
+        '<div class="table-wrapper"><table><thead><tr><th>#</th><th>Pseudo</th><th>Points</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
+
+    function saveParticipantResult(pseudo, sessionId, points) {
+      var session = sessions[sessionId] || { owner: '', questions: [], participants: [] };
+      var existingIndex = session.participants.findIndex(function (p) { return p.pseudo.toLowerCase() === pseudo.toLowerCase(); });
+      var participant = { pseudo: pseudo, points: points, updated: new Date().toISOString() };
+      if (existingIndex >= 0) session.participants[existingIndex] = participant;
+      else session.participants.push(participant);
+      sessions[sessionId] = session;
+      saveSessions();
+    }
+
+    function preventBackNavigation() { window.history.pushState(null, '', window.location.href); }
+    function lockNavigationAfterScoreboard() {
+      window.history.replaceState(null, '', window.location.href);
+      window.removeEventListener('popstate', preventBackNavigation);
+      window.addEventListener('popstate', preventBackNavigation);
+    }
+
+    // ---- Init: read the URL, pull the session from the server ----
+    async function init() {
+      var params = new URLSearchParams(window.location.search);
+      var sessionId = params.get('session');
+      var isOwner = params.get('owner') === '1';
+      var dataParam = params.get('data');
+      if (!sessionId) return;
+
+      currentSessionId = sessionId;
+      sessionPanel.style.display = 'none';
+
+      var session = null;
+      var serverOk = true;
+      try {
+        session = await getJson(SERVER_BASE + '/session/' + sessionId);
+        sessions[sessionId] = session;
+        saveSessions();
+      } catch (e) {
+        serverOk = false;
+        if (sessions[sessionId]) {
+          session = sessions[sessionId];
+        } else if (dataParam) {
+          try {
+            var json = await decompressFromParam(dataParam);
+            var compact = JSON.parse(json);
+            session = { owner: compact.o, questions: compactToQuestions(compact), participants: [] };
+            sessions[sessionId] = session;
+            saveSessions();
+          } catch (e2) {
+            alert("Impossible de charger ce quiz : le serveur est injoignable.");
+            return;
+          }
+        } else {
+          alert("Impossible de charger ce quiz : le serveur est injoignable.");
+          return;
+        }
+      }
+
+      if (isOwner) {
+        joinPanel.style.display = 'none';
+        introText.textContent = 'Ta session est prête. Voici le lien à partager :';
+        var friendUrl = new URL(window.location.href);
+        friendUrl.searchParams.delete('owner');
+        shareLinkInput.value = friendUrl.toString();
+        sessionCodeText.textContent = sessionId;
+        shareLinkContainer.style.display = 'block';
+      } else {
+        joinPanel.style.display = 'block';
+        joinSectionCodeInput.value = sessionId;
+        joinSectionCodeInput.readOnly = true;
+        introText.textContent = 'Entre ton pseudo pour rejoindre le quiz de ' + (session.owner || 'ton pote') + ' !';
+      }
+
+      updateScoreboard(session);
+      if (serverOk) startPolling(sessionId);
+      else {
+        var note = document.createElement('p');
+        note.className = 'status-note';
+        note.textContent = '⚠️ Serveur injoignable : le classement affiché ne se met pas à jour en direct.';
+        scoreboard.appendChild(note);
+      }
+    }
+
+    // ---- Event listeners ----
+    createSessionBtn.addEventListener('click', function () {
+      var pseudo = hostPseudoInput.value.trim();
+      if (!pseudo) { alert('Entre ton pseudo'); return; }
+      ownerAnswersPanel.style.display = 'block';
+      introText.textContent = 'Crée tes questions, ajoute 4 réponses et coche la bonne réponse.';
+      renderOwnerQuestionEditors();
+    });
+
+    saveOwnerAnswersBtn.addEventListener('click', async function () {
+      var pseudo = hostPseudoInput.value.trim();
+      if (!pseudo) { alert('Entre ton pseudo'); return; }
+      var questions = getOwnerQuestionsFromInputs();
+      var completed = questions.every(function (q) {
+        return q.text && q.choices.every(function (c) { return c.text; }) && q.correct;
+      });
+      if (!completed) { alert('Remplis toutes les questions, toutes les réponses et coche la bonne réponse.'); return; }
+
+      var sessionId = null;
+      var serverOk = true;
+      try {
+        var serverRes = await postJson(SERVER_BASE + '/session', { owner: pseudo, questions: questions, ttlSeconds: 21600 });
+        sessionId = serverRes.id;
+        sessions[sessionId] = { owner: pseudo, questions: questions, participants: [] };
+        saveSessions();
+      } catch (e) {
+        serverOk = false;
+        sessionId = generateSessionId();
+        while (sessions[sessionId]) sessionId = generateSessionId();
+        sessions[sessionId] = { owner: pseudo, questions: questions, participants: [] };
+        saveSessions();
+      }
+
+      currentSessionId = sessionId;
+
+      var friendUrl = new URL(window.location.href);
+      friendUrl.search = '';
+      friendUrl.searchParams.set('session', sessionId);
+      var ownerUrl = new URL(friendUrl.toString());
+      ownerUrl.searchParams.set('owner', '1');
+
+      if (!serverOk) {
+        try {
+          var compact = questionsToCompact(pseudo, questions);
+          var encoded = await compressToParam(JSON.stringify(compact));
+          friendUrl.searchParams.set('data', encoded);
+          ownerUrl.searchParams.set('data', encoded);
+        } catch (e) {}
+      }
+
+      shareLinkInput.value = friendUrl.toString();
+      sessionCodeText.textContent = sessionId;
+      shareLinkContainer.style.display = 'block';
+      history.replaceState(null, '', ownerUrl.toString());
+      updateScoreboard(sessions[sessionId]);
+      introText.textContent = serverOk
+        ? 'Session créée ! Envoie le lien ci-dessous à tes potes'
+        : "Session créée en mode hors-ligne (serveur injoignable) — pas de classement en direct.";
+      ownerAnswersPanel.style.display = 'none';
+      if (serverOk) startPolling(sessionId);
+    });
+
+    copyLinkBtn.addEventListener('click', function () {
+      shareLinkInput.select();
+      document.execCommand('copy');
+      alert('Lien copié !');
+    });
+
+    joinSessionBtn.addEventListener('click', async function () {
+      var pseudo = joinPseudoInput.value.trim();
+      if (!pseudo) { alert('Entre ton pseudo'); return; }
+      if (!currentSessionId) { alert('Session introuvable. Vérifie le lien reçu.'); return; }
+
+      try {
+        var session = await postJson(SERVER_BASE + '/session/' + currentSessionId + '/join', { pseudo: pseudo });
+        sessions[currentSessionId] = session;
+        saveSessions();
+      } catch (e) {
+        var session2 = sessions[currentSessionId] || { owner: '', questions: [], participants: [] };
+        var existing = session2.participants.findIndex(function (p) { return p.pseudo.toLowerCase() === pseudo.toLowerCase(); });
+        if (existing === -1) session2.participants.push({ pseudo: pseudo, points: 0, updated: new Date().toISOString() });
+        sessions[currentSessionId] = session2;
+        saveSessions();
+      }
+
+      currentPseudo = pseudo;
+      joinPanel.style.display = 'none';
+      quizPanel.style.display = 'block';
+      renderParticipantQuestions(sessions[currentSessionId].questions);
+      updateScoreboard(sessions[currentSessionId]);
+    });
+
+    submitBtn.addEventListener('click', async function () {
+      var session = sessions[currentSessionId];
+      if (!currentSessionId || !session || !session.questions) { alert('Quiz non disponible'); return; }
+      var questions = session.questions;
+      var points = 0;
+      var allAnswered = true;
+      questions.forEach(function (q) {
+        var selected = document.querySelector('input[name="' + q.id + '"]:checked');
+        if (!selected) { allAnswered = false; return; }
+        if (selected.value === q.correct) points++;
+      });
+      if (!allAnswered) { alert("Réponds à toutes les questions avant d'envoyer."); return; }
+
+      try {
+        var updated = await postJson(SERVER_BASE + '/session/' + currentSessionId + '/result', { pseudo: currentPseudo, points: points });
+        sessions[currentSessionId] = updated;
+        saveSessions();
+      } catch (e) {
+        saveParticipantResult(currentPseudo, currentSessionId, points);
+      }
+
+      quizPanel.style.display = 'none';
+      resultBox.style.display = 'block';
+      resultBox.innerHTML = '<h2>Résultat</h2><p>' + currentPseudo + ', tu as obtenu ' + points + ' / ' + questions.length + ' bonnes réponses !</p>';
+      updateScoreboard(sessions[currentSessionId]);
+      lockNavigationAfterScoreboard();
+      startPolling(currentSessionId);
+    });
+
+    init();
+  </script>
+</body>
+</html>
